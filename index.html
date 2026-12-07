@@ -195,6 +195,8 @@ body.dragging-body{user-select:none;cursor:grabbing}
 .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;min-width:0}
 .badge{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--line2);color:var(--mut);white-space:nowrap;display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .badge.hi{background:var(--hi-soft);color:var(--hi)}
+.badge.norm{background:#e8eefc;color:#2b4b9b}
+.badge.low{background:#eef1f5;color:#5b6470}
 .badge.over{background:var(--hi-soft);color:var(--hi)}
 .badge.today{background:var(--warn-soft);color:var(--warn)}
 .badge.wait{background:var(--warn-soft);color:var(--warn)}
@@ -205,7 +207,7 @@ body.dragging-body{user-select:none;cursor:grabbing}
 .tacts{display:flex;gap:1px;opacity:0;transition:opacity .12s}
 .task:hover .tacts,.task:focus-within .tacts{opacity:1}
 @media(hover:none){.tacts{opacity:1}}
-.note{margin-top:6px;font-size:13px;color:var(--mut);white-space:pre-wrap}
+.note{margin-top:8px;font-size:13.5px;line-height:1.5;color:var(--txt);background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:8px;padding:8px 11px;white-space:pre-wrap}
 .linkrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .subs{list-style:none;margin:9px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
 .subs li{display:flex;gap:8px;align-items:flex-start;font-size:14px}
@@ -226,17 +228,22 @@ body.dragging-body{user-select:none;cursor:grabbing}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .modal{background:var(--elev);border:1px solid var(--line);border-radius:var(--r-lg);max-width:620px;width:100%;max-height:92vh;overflow:auto;padding:20px;box-shadow:var(--sh-lg)}
 .modal h2{font-size:17px;font-weight:800;margin-bottom:14px}
-.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
-.field label{font-size:12.5px;color:var(--mut)}
-input[type=text],input[type=date],input[type=search],input[type=password],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);color:var(--txt);outline:none}
-input:focus,textarea:focus,select:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
-textarea{min-height:130px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut2)}
+input[type=text],input[type=date],input[type=search],input[type=password],textarea,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg);color:var(--txt);outline:none;font-family:inherit;font-size:14px;line-height:1.45;transition:border-color .12s,box-shadow .12s,background .12s}
+input[type=text]:hover,input[type=date]:hover,textarea:hover,select:hover{border-color:var(--mut2)}
+input:focus,textarea:focus,select:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);background:var(--panel)}
+textarea{resize:vertical}
+#impText{min-height:150px;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+#edNote{min-height:64px}
+.sub-input{min-height:38px;resize:none;overflow:hidden}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .modal-foot{display:flex;gap:8px;justify-content:space-between;margin-top:16px;flex-wrap:wrap}
 .modal-foot .right{display:flex;gap:8px;margin-left:auto}
 .preview{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;font-size:13px;max-height:170px;overflow:auto;white-space:pre-wrap}
-.sub-editor{display:flex;gap:6px;margin-bottom:6px;align-items:center}
-.sub-editor input{flex:1}
+.sub-editor{display:flex;gap:6px;margin-bottom:8px;align-items:flex-start}
+.sub-editor .sub-input{flex:1}
+.sub-editor .btn{flex:none;margin-top:2px}
 kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font:12px ui-monospace,Consolas,monospace}
 
 /* ===== поиск ===== */
@@ -511,7 +518,7 @@ function normalizeTask(t, cardId) {
     cardId: cardId || src.cardId || '',
     title: String(src.title || ''),
     note: String(src.note || ''),
-    priority: ['high', 'normal', 'low'].indexOf(src.priority) >= 0 ? src.priority : 'normal',
+    priority: ['high', 'normal', 'low', 'none'].indexOf(src.priority) >= 0 ? src.priority : 'normal',
     due: src.due || '',
     done: !!src.done,
     doneAt: src.doneAt || null,
@@ -721,7 +728,7 @@ function activeOverdue(pid) {
 }
 
 function sortTasks(list) {
-  const rank = { high: 0, normal: 1, low: 2 };
+  const rank = { high: 0, normal: 1, low: 2, none: 3 };
   const dueRank = t => (t.due ? daysUntil(t.due) : 9999);
   const copy = list.slice();
   if (state.sort === 'manual') return copy.sort((a, b) => posOf(a) - posOf(b) || a.createdAt - b.createdAt);
@@ -1254,19 +1261,18 @@ function renderTaskList() {
   box.querySelectorAll('[data-more]').forEach(btn => {
     btn.onclick = () => { state.collapsed[btn.dataset.more] = false; renderTaskList(); };
   });
-  const subInputs = box.querySelectorAll('.subnew');
-  subInputs.forEach(inp => {
-    inp.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && inp.value.trim()) { e.preventDefault(); addSubFromInput(inp.dataset.for, inp.value); }
-      if (e.key === 'Escape') inp.blur();
-    });
-  });
   applyPendingFocus();
 }
 
 function taskMeta(t, showPlace) {
   const out = [];
-  if (t.priority === 'high') out.push('<span class="badge hi">' + icon('flag', 'sm') + ' срочно</span>');
+  const PRIO = {
+    high: { cls: 'hi', label: 'срочно', icon: true },
+    normal: { cls: 'norm', label: 'обычный' },
+    low: { cls: 'low', label: 'низкий' }
+  };
+  const pr = PRIO[t.priority];
+  if (pr) out.push('<span class="badge ' + pr.cls + '">' + (pr.icon ? icon('flag', 'sm') + ' ' : '') + pr.label + '</span>');
   const di = dueInfo(t.due);
   if (di && !taskDone(t)) out.push('<span class="badge ' + di.cls + '">' + icon('cal', 'sm') + ' ' + di.text + '</span>');
   else if (t.due) out.push('<span class="badge">' + icon('cal', 'sm') + ' ' + fmtShort(t.due) + '</span>');
@@ -1355,10 +1361,6 @@ function patchTask(id) {
   tmp.innerHTML = renderTask(t, -1, false);
   const fresh = tmp.firstElementChild;
   node.replaceWith(fresh);
-  const inp = fresh.querySelector('.subnew');
-  if (inp) inp.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && inp.value.trim()) { e.preventDefault(); addSubFromInput(inp.dataset.for, inp.value); }
-  });
 }
 
 /* ============================================================================
@@ -1371,6 +1373,28 @@ function openModal(html) {
     '<div class="overlay" data-overlay="1"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
   const first = document.querySelector('#modalRoot input, #modalRoot textarea, #modalRoot select, #modalRoot button');
   if (first) first.focus();
+  bindAutoGrow();
+}
+
+/* многострочные поля растягиваются под текст — и при открытии, и при вводе */
+function autoGrow(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight + 2, 420) + 'px';
+}
+
+function bindAutoGrow(root) {
+  const box = root || document.getElementById('modalRoot');
+  if (!box || !box.querySelectorAll) return;
+  const areas = box.querySelectorAll('textarea');
+  Array.prototype.forEach.call(areas, ta => {
+    if (ta.id === 'impText') return;   // у поля импорта своя высота
+    autoGrow(ta);
+    if (ta.__autogrow) return;
+    ta.__autogrow = true;
+    ta.addEventListener('input', () => autoGrow(ta));
+    ta.addEventListener('focus', () => autoGrow(ta));
+  });
 }
 function closeModal() {
   document.getElementById('modalRoot').innerHTML = '';
@@ -1426,15 +1450,16 @@ function openTaskModal(id) {
       '<div class="field"><label>Карточка</label><select id="edCard">' + cardOptions + '</select></div>' +
       '<div class="field"><label>Срок</label><input type="date" id="edDue" value="' + esc(t && t.due ? t.due : (t ? '' : isoDate(TODAY))) + '"></div>' +
       '<div class="field"><label>Приоритет</label><select id="edPrio">' +
+        '<option value="none"' + (t && t.priority === 'none' ? ' selected' : '') + '>Отсутствует (не показывать)</option>' +
         '<option value="high"' + (t && t.priority === 'high' ? ' selected' : '') + '>Срочно</option>' +
         '<option value="normal"' + (!t || t.priority === 'normal' ? ' selected' : '') + '>Обычный</option>' +
         '<option value="low"' + (t && t.priority === 'low' ? ' selected' : '') + '>Низкий</option>' +
       '</select></div>' +
-      '<div class="field"><label>Заметка</label><input type="text" id="edNote" value="' + esc(t ? (t.note || '') : '') + '"></div>' +
+      '<div class="field"><label>Заметка</label><textarea id="edNote" rows="2" placeholder="коротко: что важно помнить по задаче">' + esc(t ? (t.note || '') : '') + '</textarea></div>' +
     '</div>' +
     '<div class="field"><label>Подпункты</label><div id="edSubs">' + subs.map(s =>
-      '<div class="sub-editor"><input type="text" class="sub-input" value="' + esc(s.text) + '" data-sid="' + s.id + '">' +
-      '<button class="btn sm" data-action="removeSubField">' + icon('x', 'sm') + '</button></div>').join('') + '</div>' +
+      '<div class="sub-editor"><textarea class="sub-input" rows="1" data-sid="' + s.id + '" placeholder="что сделать">' + esc(s.text) + '</textarea>' +
+      '<button class="btn sm" data-action="removeSubField" title="Убрать подпункт">' + icon('x', 'sm') + '</button></div>').join('') + '</div>' +
     '<button class="btn sm" data-action="addSubField" style="margin-top:6px">' + icon('plus', 'sm') + ' Подпункт</button></div>' +
     '<div class="modal-foot"><div>' + (t ? '<button class="btn dan sm" data-action="delTask" data-id="' + t.id + '">' + icon('trash', 'sm') + ' Удалить</button>' : '') + '</div>' +
     '<div class="right"><button class="btn" data-action="closeModal">Отмена</button>' +
@@ -2065,7 +2090,12 @@ function onDocumentClick(e) {
   if (!el) return;
 
   if (el.dataset.copy) { e.preventDefault(); copyText(el.dataset.copy); return; }
-  if (el.dataset.overlay) { if (e.target === el) closeModal(); return; }
+  if (el.dataset.overlay) {
+    // окна с полями не закрываем по клику мимо: иначе теряется введённый текст
+    const hasFields = document.querySelector('#modalRoot input, #modalRoot textarea, #modalRoot select');
+    if (e.target === el && !hasFields) closeModal();
+    return;
+  }
   if (el.dataset.nav) { closeDrawer(); go(el.dataset.nav); return; }
   if (el.dataset.task) { toggleTask(el.dataset.task); return; }
   if (el.dataset.sub) { toggleSub(el.dataset.sub); return; }
@@ -2166,10 +2196,12 @@ function onDocumentClick(e) {
     const box = document.getElementById('edSubs');
     const div = document.createElement('div');
     div.className = 'sub-editor';
-    div.innerHTML = '<input type="text" class="sub-input" placeholder="что сделать">' +
-      '<button class="btn sm" data-action="removeSubField">✕</button>';
+    div.innerHTML = '<textarea class="sub-input" rows="1" placeholder="что сделать"></textarea>' +
+      '<button class="btn sm" data-action="removeSubField" title="Убрать подпункт">✕</button>';
     box.appendChild(div);
-    div.querySelector('input').focus();
+    const ta = div.querySelector('textarea');
+    autoGrow(ta);
+    ta.focus();
     return;
   }
   if (a === 'removeSubField') { el.closest('.sub-editor').remove(); return; }
@@ -2195,6 +2227,13 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('keydown', e => {
+  // подпункт из строки «подпункт…» — работает в любом списке, включая «Сегодня»
+  const el = e.target;
+  if (el && el.classList && el.classList.contains('subnew')) {
+    if (e.key === 'Enter' && el.value.trim()) { e.preventDefault(); addSubFromInput(el.dataset.for, el.value); return; }
+    if (e.key === 'Escape') { el.blur(); return; }
+  }
+
   const tag = (e.target && e.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
 
@@ -2625,6 +2664,15 @@ async function upsertRows(table, rows) {
         toast('В базе нет колонки position — выполни supabase/002-position.sql', { warn: true });
       }
       const res = await send(rows.map(r => { const c = Object.assign({}, r); delete c.position; return c; }));
+      return Array.isArray(res) ? res : [];
+    }
+    // старый список приоритетов (без «Отсутствует») — временно сохраняем как «обычный»
+    if (e && e.status === 400 && (msg.indexOf('priority') >= 0 || msg.indexOf('check constraint') >= 0)) {
+      if (!state.sync.noPriority) {
+        state.sync.noPriority = true;
+        toast('В базе старый список приоритетов — выполни supabase/003-priority.sql', { warn: true });
+      }
+      const res = await send(rows.map(r => r.priority === 'none' ? Object.assign({}, r, { priority: 'normal' }) : r));
       return Array.isArray(res) ? res : [];
     }
     throw e;
