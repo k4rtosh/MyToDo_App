@@ -295,21 +295,24 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
   .chip.sync{max-width:98px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;padding:4px 8px}
   .chip.sync .lbl{overflow:hidden;text-overflow:ellipsis}
 
-  .content{padding:16px 12px 90px}
+  .content{padding:16px 8px 90px}
   .page-head h1{font-size:19px}
   .row2{grid-template-columns:1fr}
   .tacts{opacity:1}
 
   /* задачи: кнопки правки уходят в угол, текст получает всю ширину */
-  .task{padding:11px 12px;position:relative}
+  .task{padding:11px 9px;position:relative}
   .thead{gap:9px}
   .tacts{position:absolute;top:6px;right:6px;gap:0}
   .tacts .icon-btn{width:28px;height:28px}
   .ttl{padding-right:58px}
-  .subs{gap:8px;margin-top:10px}
-  .subs li{font-size:14.5px;line-height:1.5}
-  .subs .check.sm{width:18px;height:18px}
-  .subadd{gap:6px}
+
+  /* подпункты: галочка «в обрез» слева, текст идёт от края карточки и переносится под неё */
+  .subs{gap:8px;margin:10px 0 0 -22px}
+  .subs li{font-size:14.5px;line-height:1.5;display:block}
+  .subs li .check{float:left;margin:2px 6px 2px 0;width:16px;height:16px}
+  .subs li .body{display:block}
+  .subadd{gap:6px;margin-left:-22px}
   .subadd input{min-width:0;font-size:14px}
 }
 </style>
