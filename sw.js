@@ -6,7 +6,7 @@
    Новый воркер НЕ активируется сам: страница показывает «Вышло обновление»,
    после нажатия приходит SKIP_WAITING и происходит перезагрузка. */
 
-const CACHE = 'todo-shell-v24';
+const CACHE = 'todo-shell-v25';
 const ASSETS = [
   './',
   './index.html',
