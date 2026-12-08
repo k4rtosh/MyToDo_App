@@ -6,7 +6,7 @@
    Новый воркер НЕ активируется сам: страница показывает «Вышло обновление»,
    после нажатия приходит SKIP_WAITING и происходит перезагрузка. */
 
-const CACHE = 'todo-shell-v23';
+const CACHE = 'todo-shell-v24';
 const ASSETS = [
   './',
   './index.html',
@@ -41,6 +41,14 @@ self.addEventListener('message', event => {
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
+
+  // ВАЖНО: кэшируем только свои файлы (оболочку приложения).
+  // Запросы к Supabase (другой origin) не трогаем — иначе приложение читает
+  // задачи из кэша браузера вместо базы и «не видит» изменения с других устройств.
+  let url;
+  try { url = new URL(req.url); } catch (e) { return; }
+  if (url.origin !== self.location.origin) return;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   // HTML-страница: всегда из сети, мимо HTTP-кэша браузера (иначе после деплоя
   // можно ещё десять минут видеть старую версию из-за Cache-Control GitHub Pages)

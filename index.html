@@ -407,8 +407,8 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
 <script>
 /* версия приложения и имя кэша — показываются в окне «Облако»;
    SW_CACHE дублирует CACHE в sw.js, менять вместе */
-const APP_VERSION = '1.1.0';
-const SW_CACHE = 'todo-shell-v23';
+const APP_VERSION = '1.1.1';
+const SW_CACHE = 'todo-shell-v24';
 
 /* ============================================================================
    1. ДАННЫЕ: стартовый список, парсер текста, авто-теги
@@ -2149,10 +2149,8 @@ function onDocumentClick(e) {
   if (a === 'bulkMove') { bulkMove(); return; }
   if (a === 'bulkCancel') { state.selectMode = false; state.selected = []; renderCard(); return; }
   if (a === 'syncNow') { syncNow(); return; }
-  if (a === 'syncPull') { syncPull(); return; }
   if (a === 'applyUpdate') { applyUpdate(); return; }
   if (a === 'dismissUpdate') { dismissUpdate(); return; }
-  if (a === 'resetCache') { resetAppCache(); return; }
   if (a === 'signOut') { signOut(); return; }
   if (a === 'authSignIn') { doSignIn(); return; }
   if (a === 'authSignUp') { doSignUp(); return; }
@@ -2556,7 +2554,8 @@ async function request(path, opts, canRetry) {
   const sess = state.sync.session;
   if (sess && sess.access_token) headers.Authorization = 'Bearer ' + sess.access_token;
 
-  const res = await fetch(SB_URL + path, { method: o.method || 'GET', headers: headers, body: o.body });
+  // cache: 'no-store' — ответы API никогда не должны отдаваться из HTTP-кэша браузера
+  const res = await fetch(SB_URL + path, { method: o.method || 'GET', headers: headers, body: o.body, cache: 'no-store' });
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
@@ -2719,10 +2718,9 @@ function contentSig(x) {
 }
 function stampOf(iso) { return iso ? new Date(iso).getTime() : 0; }
 
-async function reconcile(opts) {
-  const o = opts || {};
+async function reconcile() {
   const userId = state.sync.session.user.id;
-  const stat = { sent: 0, got: 0, dropped: 0, conflicts: 0 };
+  const stat = { sent: 0, got: 0, dropped: 0, conflicts: 0, pruned: 0 };
 
   // 1. удаления: отправляем «надгробия» (deleted_at), а не стираем строки.
   //    Иначе второе устройство не узнает об удалении и загрузит запись обратно.
@@ -2771,7 +2769,7 @@ async function reconcile(opts) {
         cur.updatedAt = rStamp || cur.updatedAt;   // содержимое совпало — выравниваем метку
         continue;
       }
-      if (o.forcePull || (cur.updatedAt || 0) <= rStamp) {
+      if ((cur.updatedAt || 0) <= rStamp) {
         Object.assign(cur, incoming);
         cur.updatedAt = rStamp || incoming.updatedAt || Date.now();
         stat.got++;
@@ -2783,7 +2781,6 @@ async function reconcile(opts) {
 
   // 4. отправляем новое и более свежее
   for (const table of TABLES) {
-    if (o.forcePull) continue;
     const out = [];
     for (const x of (state[table] || [])) {
       if (x.deletedAt) continue;
@@ -2800,6 +2797,7 @@ async function reconcile(opts) {
     stat.sent += out.length;
   }
 
+  stat.pruned = pruneOrphans();
   clearStats();
   return stat;
 }
@@ -2822,12 +2820,19 @@ function scheduleRetry() {
   }, 30000);
 }
 
+function isOffline() {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
 async function syncNow(opts) {
   const o = opts || {};
   if (!state.sync.session) { if (!o.silent) openSyncModal(); return; }
-  if (state.sync.busy) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    setSyncStatus('offline'); renderSyncUI(); return;
+  if (state.sync.busy) { if (!o.silent) toast('Синхронизация уже идёт'); return; }
+  if (isOffline()) {
+    setSyncStatus('offline');
+    renderSyncUI();
+    if (!o.silent) toast('Нет интернета — данные сохраняются на устройстве', { warn: true });
+    return;
   }
   const user = state.sync.session.user;
   if (!user || !user.id) { setSyncStatus('auth', 'нужно войти заново'); renderSyncUI(); return; }
@@ -2851,13 +2856,26 @@ async function syncNow(opts) {
     state.sync.lastResult = stat;
     setSyncStatus('ok');
     scheduleSave();
-    if (stat.got || stat.dropped) { renderSidebar(); renderView(); checkReminders(); }
+
+    // «вижу результат»: после ручной синхронизации перерисовываем всегда,
+    // после фоновой — только если облако что-то прислало
+    if (stat.got || stat.dropped || !o.silent) {
+      renderSidebar(); renderView(); checkReminders();
+      if (document.querySelector('#modalRoot .sync-rows')) openSyncModal();
+    }
     renderSyncUI();
     if (stat.sent || stat.got || stat.dropped) {
       logHistory('sync', 'Синхронизация: отправлено ' + stat.sent + ', получено ' + stat.got +
         (stat.dropped ? ', удалено ' + stat.dropped : ''));
     }
-    if (!o.silent) toast('Синхронизировано: отправлено ' + stat.sent + ', получено ' + stat.got);
+    if (!o.silent) {
+      toast('Синхронизировано: отправлено ' + stat.sent + ', получено ' + stat.got);
+      // заодно ставим свежую версию приложения, если она уже скачана
+      if (typeof window.__swWaiting === 'function' && window.__swWaiting()) {
+        toast('Обновляю приложение до новой версии…');
+        setTimeout(() => window.applyUpdate(), 800);
+      }
+    }
   } catch (e) {
     setSyncStatus(e.status === 401 ? 'auth' : 'error', e.message);
     renderSyncUI();
@@ -2869,35 +2887,14 @@ async function syncNow(opts) {
   }
 }
 
-/* принудительно забрать облако: используется, когда устройства разошлись */
-async function syncPull() {
-  if (!state.sync.session) { openSyncModal(); return; }
-  if (state.sync.busy) return;
-  const user = state.sync.session.user;
-  if (!user || !user.id) { setSyncStatus('auth', 'нужно войти заново'); renderSyncUI(); return; }
-
-  state.sync.busy = true;
-  setSyncStatus('syncing');
-  renderSyncUI();
-
-  try {
-    if (!(await ensureFresh())) throw Object.assign(new Error('сессия истекла, войди заново'), { status: 401 });
-    // forcePull: облако главнее локальных копий, отправлять ничего не будем
-    const stat = await reconcile({ forcePull: true });
-    state.sync.lastSync = Date.now();
-    state.sync.lastResult = stat;
-    setSyncStatus('ok');
-    scheduleSave();
-    renderSidebar(); renderView();
-    logHistory('sync', 'Забрано из облака: обновлено ' + stat.got);
-    toast('Забрано из облака: обновлено ' + stat.got);
-  } catch (e) {
-    setSyncStatus(e.status === 401 ? 'auth' : 'error', e.message);
-    toast('Не удалось забрать: ' + e.message, { warn: true });
-  } finally {
-    state.sync.busy = false;
-    renderSyncUI();
-  }
+/* записи без родителя (карточку или проект удалили) — убираем, чтобы не висели призраками */
+function pruneOrphans() {
+  const before = state.cards.length + state.tasks.length;
+  const projIds = new Set(state.projects.map(p => p.id));
+  state.cards = state.cards.filter(c => projIds.has(c.projectId) || c.deletedAt);
+  const cardIds = new Set(state.cards.map(c => c.id));
+  state.tasks = state.tasks.filter(t => cardIds.has(t.cardId) || t.deletedAt);
+  return before - (state.cards.length + state.tasks.length);
 }
 
 function scheduleSync() {
@@ -2953,6 +2950,8 @@ function renderSyncBar() {
   } else if (s.status === 'error') {
     text = 'Синхронизация не проходит: ' + (s.error || 'ошибка') + '. Изменения пока только на устройстве.';
     bad = true;
+  } else if (isOffline()) {
+    text = 'Нет интернета — работаем локально. Изменения сохранятся и уйдут в облако, когда появится связь.';
   } else if (s.lastSync && Date.now() - s.lastSync > 30 * 60 * 1000) {
     text = 'Облако не обновлялось ' + timeAgo(s.lastSync) + ' — данные между устройствами могут расходиться.';
   }
@@ -2961,7 +2960,7 @@ function renderSyncBar() {
   bar.hidden = false;
   bar.className = 'syncbar' + (bad ? ' bad' : '');
   bar.innerHTML = '<span>' + esc(text) + '</span><span class="sp"></span>' +
-    '<button data-action="syncNow">Повторить</button>' +
+    (isOffline() ? '' : '<button data-action="syncNow">Повторить</button>') +
     (s.status === 'auth' ? '<button data-action="openSync">Войти заново</button>' : '');
 }
 
@@ -2980,13 +2979,8 @@ function openSyncModal() {
         '<div class="sync-row"><span class="k">Проектов / карточек / задач</span><span>' + state.projects.length + ' / ' + state.cards.length + ' / ' + state.tasks.length + '</span></div>' +
         '<div class="sync-row"><span class="k">Версия</span><span>' + esc(APP_VERSION) + ' · кэш ' + esc(SW_CACHE) + '</span></div>' +
       '</div>' +
-      '<p class="small mut">Синхронизация сверяет всё по ID: чего нет в облаке — отправляет, чего нет на устройстве — забирает. Если запись менялась с двух сторон, побеждает более свежая.</p>' +
-      '<div class="modal-foot"><div style="display:flex;gap:8px;flex-wrap:wrap">' +
-        '<button class="btn dan sm" data-action="signOut">Выйти из облака</button>' +
-        '<button class="btn sm" data-action="resetCache" title="Снять кэш оболочки приложения. Данные не удаляются">Сбросить кэш</button>' +
-      '</div>' +
+      '<div class="modal-foot"><div><button class="btn dan sm" data-action="signOut">Выйти из облака</button></div>' +
       '<div class="right"><button class="btn" data-action="closeModal">Закрыть</button>' +
-      '<button class="btn" data-action="syncPull">Забрать из облака</button>' +
       '<button class="btn pri" data-action="syncNow">Синхронизировать</button></div></div>');
     return;
   }
@@ -3039,8 +3033,15 @@ function initSync() {
   state.sync.session = loadSession();
   renderSyncUI();
   if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('online', () => { renderSyncUI(); syncNow({ silent: true }); });
-    window.addEventListener('offline', renderSyncUI);
+    window.addEventListener('online', () => {
+      setSyncStatus('idle');
+      renderSyncUI();
+      syncNow({ silent: true });   // вернулась связь — сразу полная сверка
+    });
+    window.addEventListener('offline', () => {
+      setSyncStatus('offline');
+      renderSyncUI();
+    });
   }
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('visibilitychange', () => {
@@ -3096,6 +3097,11 @@ setTimeout(offerBackup, 1500);
   window.dismissUpdate = function () {
     var b = bar();
     if (b) b.hidden = true;
+  };
+
+  /* есть ли уже скачанная, но не применённая версия — использует кнопка «Синхронизировать» */
+  window.__swWaiting = function () {
+    return !!(reg && reg.waiting);
   };
 
   /* снимает кэш оболочки и регистрацию воркера; данные (localStorage и облако) не трогает */
