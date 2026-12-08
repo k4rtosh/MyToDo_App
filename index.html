@@ -409,8 +409,8 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
 <script>
 /* версия приложения и имя кэша — показываются в окне «Облако»;
    SW_CACHE дублирует CACHE в sw.js, менять вместе */
-const APP_VERSION = '1.1.2';
-const SW_CACHE = 'todo-shell-v25';
+const APP_VERSION = '1.1.3';
+const SW_CACHE = 'todo-shell-v26';
 
 /* ============================================================================
    1. ДАННЫЕ: стартовый список, парсер текста, авто-теги
@@ -438,6 +438,22 @@ const TAG_WORDS = [
   ['тесты', /тест/i], ['план', /план/i], ['закупка', /закуп/i], ['срочно', /срочно|asap/i]
 ];
 
+/* 1С-навигация: старый вид e1c://… и новый e1cib/app/…, e1cib/list/…, e1cib/data/…
+   (в 1С такие ссылки открываются через «Ссылка» в поле навигации) */
+const E1C_LINK_RE = /(?<![A-Za-z0-9])(?:e1c(?:ib)?:\/\/[^\s<>"']+|e1cib\/[^\s<>"']+)/gi;
+function e1cLinks(text) {
+  const found = String(text || '').match(E1C_LINK_RE) || [];
+  return found.map(u => u.replace(/[.,;:)\]]+$/, '')).filter(Boolean);
+}
+/* подпись чипа: у e1cib — последняя часть пути, у e1c:// — хвост после # */
+function e1cLabel(url) {
+  const m = String(url).match(/^e1cib\/[^/]+\/(.+)$/i);
+  if (m) return shortUrl(m[1]);
+  const i = String(url).indexOf('#');
+  if (i >= 0 && url.length > i + 1) return shortUrl(url.slice(i + 1));
+  return 'Ссылка 1С';
+}
+
 function normalizeText(t) {
   const raw = String(t || '');
   const waiting = /ожида(ется|ем|ние)|ждём|ждем|жду ответа/i.test(raw);
@@ -449,9 +465,9 @@ function normalizeText(t) {
     return { text: base, links: [], paths: [full], waiting };
   }
 
-  // e1c:// вырезаем в чип (длинный и браузером не открывается), остальные ссылки оставляем в тексте
-  const links = raw.match(/e1c:\/\/\S+/g) || [];
-  const withoutLinks = raw.replace(/e1c:\/\/\S+/g, ' ');
+  // ссылки 1С вырезаем в чип (браузером не открываются, а копировать удобно)
+  const links = e1cLinks(raw);
+  const withoutLinks = links.length ? raw.replace(E1C_LINK_RE, ' ') : raw;
   const PATH_RE = /(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)[^\s]+/g;
   const paths = withoutLinks.match(PATH_RE) || [];
   let clean = withoutLinks
@@ -482,7 +498,7 @@ function linkChip(url) {
     return '<a class="slink" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' +
       icon('link', 'sm') + ' ' + esc(shortUrl(url)) + '</a>';
   }
-  const label = /^e1c:\/\//i.test(url) ? url.replace(/^e1c:\/\/[^#]*#?/i, 'e1c://…') : shortUrl(url);
+  const label = /^e1c/i.test(url) ? e1cLabel(url) : shortUrl(url);
   return '<a class="slink" href="#" data-copy="' + esc(url) + '" title="' + esc(url) + '">' +
     icon('link', 'sm') + ' ' + esc(label) + '</a>';
 }
@@ -491,12 +507,19 @@ function pathChip(p) {
 }
 function linkify(text) {
   const s = String(text == null ? '' : text);
-  const re = /https?:\/\/[^\s<>"']+/gi;
+  const re = /https?:\/\/[^\s<>"']+|(?<![A-Za-z0-9])(?:e1c(?:ib)?:\/\/[^\s<>"']+|e1cib\/[^\s<>"']+)/gi;
   let out = '', last = 0, m;
   while ((m = re.exec(s))) {
     out += esc(s.slice(last, m.index));
-    const url = m[0];
-    out += '<a class="slink" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(shortUrl(url)) + '</a>';
+    let url = m[0];
+    // хвостовая пунктуация не часть ссылки: «…Отчетами, а также» — запятая остаётся в тексте
+    const trail = url.match(/[.,;:)\]]+$/);
+    if (trail) url = url.slice(0, url.length - trail[0].length);
+    if (/^https?:\/\//i.test(url)) {
+      out += '<a class="slink" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(shortUrl(url)) + '</a>';
+    } else {
+      out += linkChip(url);
+    }
     last = m.index + url.length;
   }
   out += esc(s.slice(last));
