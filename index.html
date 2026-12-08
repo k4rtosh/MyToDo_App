@@ -263,6 +263,14 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
 .toast button{color:#5eead4;font-weight:700;font-size:13px}
 .toast.warn{background:#7c2d12}
 
+/* полоса «вышло обновление» — в потоке под шапкой, как полоса синхронизации */
+.updatebar{background:var(--acc);color:#fff;padding:8px 14px;display:flex;gap:12px;align-items:center;font-size:13px;flex-wrap:wrap}
+.updatebar[hidden]{display:none}
+.updatebar .sp{flex:1}
+.updatebar button{color:#fff;font-weight:700;text-decoration:underline;font-size:13px;white-space:nowrap}
+.updatebar button.x{text-decoration:none;opacity:.75;font-size:14px}
+.updatebar button:hover{opacity:.8}
+
 .scrim{position:fixed;inset:0;background:rgba(11,15,20,.45);z-index:25;display:none}
 .side-close{display:none;margin-left:auto}
 .hint{font-size:12px;color:var(--mut2)}
@@ -380,6 +388,12 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
       <button class="btn pri sm" id="addBtn" data-action="add"><svg class="i sm"><use href="#i-plus"/></svg> <span class="lbl" id="addLabel">Задача</span></button>
     </div>
     <div class="syncbar" id="syncBar" hidden></div>
+    <div class="updatebar" id="updateBar" hidden>
+      <span>Вышло обновление приложения</span>
+      <span class="sp"></span>
+      <button data-action="applyUpdate">Обновить</button>
+      <button class="x" data-action="dismissUpdate" aria-label="Скрыть">✕</button>
+    </div>
     <div class="content" id="view"></div>
   </div>
 </div>
@@ -391,6 +405,11 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
 <input type="file" id="jsonFile" accept=".json,application/json" class="hidden">
 
 <script>
+/* версия приложения и имя кэша — показываются в окне «Облако»;
+   SW_CACHE дублирует CACHE в sw.js, менять вместе */
+const APP_VERSION = '1.1.0';
+const SW_CACHE = 'todo-shell-v23';
+
 /* ============================================================================
    1. ДАННЫЕ: стартовый список, парсер текста, авто-теги
    ========================================================================== */
@@ -1541,6 +1560,7 @@ function openHelp() {
       '<div><kbd>Enter</kbd> — сохранить в окне (в тексте — <kbd>Ctrl</kbd>+<kbd>Enter</kbd>)</div>' +
       '<div><kbd>?</kbd> — эта справка</div>' +
     '</div>' +
+    '<div class="hint">MyToDo ' + esc(APP_VERSION) + ' · кэш ' + esc(SW_CACHE) + '</div>' +
     '<div class="modal-foot"><div></div><div class="right"><button class="btn pri" data-action="closeModal">Понятно</button></div></div>');
 }
 
@@ -2130,6 +2150,9 @@ function onDocumentClick(e) {
   if (a === 'bulkCancel') { state.selectMode = false; state.selected = []; renderCard(); return; }
   if (a === 'syncNow') { syncNow(); return; }
   if (a === 'syncPull') { syncPull(); return; }
+  if (a === 'applyUpdate') { applyUpdate(); return; }
+  if (a === 'dismissUpdate') { dismissUpdate(); return; }
+  if (a === 'resetCache') { resetAppCache(); return; }
   if (a === 'signOut') { signOut(); return; }
   if (a === 'authSignIn') { doSignIn(); return; }
   if (a === 'authSignUp') { doSignUp(); return; }
@@ -2955,9 +2978,13 @@ function openSyncModal() {
         '<div class="sync-row"><span class="k">Последняя синхронизация</span><span>' + (s.lastSync ? new Date(s.lastSync).toLocaleString('ru-RU') : 'ещё не было') + '</span></div>' +
         '<div class="sync-row"><span class="k">Последний обмен</span><span>' + (res ? 'отправлено ' + res.sent + ', получено ' + res.got : 'ещё не было') + '</span></div>' +
         '<div class="sync-row"><span class="k">Проектов / карточек / задач</span><span>' + state.projects.length + ' / ' + state.cards.length + ' / ' + state.tasks.length + '</span></div>' +
+        '<div class="sync-row"><span class="k">Версия</span><span>' + esc(APP_VERSION) + ' · кэш ' + esc(SW_CACHE) + '</span></div>' +
       '</div>' +
       '<p class="small mut">Синхронизация сверяет всё по ID: чего нет в облаке — отправляет, чего нет на устройстве — забирает. Если запись менялась с двух сторон, побеждает более свежая.</p>' +
-      '<div class="modal-foot"><div><button class="btn dan sm" data-action="signOut">Выйти из облака</button></div>' +
+      '<div class="modal-foot"><div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn dan sm" data-action="signOut">Выйти из облака</button>' +
+        '<button class="btn sm" data-action="resetCache" title="Снять кэш оболочки приложения. Данные не удаляются">Сбросить кэш</button>' +
+      '</div>' +
       '<div class="right"><button class="btn" data-action="closeModal">Закрыть</button>' +
       '<button class="btn" data-action="syncPull">Забрать из облака</button>' +
       '<button class="btn pri" data-action="syncNow">Синхронизировать</button></div></div>');
@@ -3041,11 +3068,82 @@ setTimeout(offerBackup, 1500);
 </script>
 
 <script>
-if ('serviceWorker' in navigator) {
+/* ============================================================================
+   PWA: регистрация service worker, обнаружение и установка обновлений
+   ========================================================================== */
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+
+  var reg = null;
+  var wantReload = false;
+  var reloaded = false;
+
+  function bar() { return document.getElementById('updateBar'); }
+  function showUpdateBar() { var b = bar(); if (b) b.hidden = false; }
+
+  window.applyUpdate = function () {
+    var b = bar();
+    if (b) b.hidden = true;
+    wantReload = true;
+    if (reg && reg.waiting) {
+      reg.waiting.postMessage('SKIP_WAITING');
+      setTimeout(function () { if (!reloaded) { reloaded = true; location.reload(); } }, 1500);
+    } else {
+      location.reload();
+    }
+  };
+
+  window.dismissUpdate = function () {
+    var b = bar();
+    if (b) b.hidden = true;
+  };
+
+  /* снимает кэш оболочки и регистрацию воркера; данные (localStorage и облако) не трогает */
+  window.resetAppCache = function () {
+    var jobs = [];
+    if (typeof caches !== 'undefined' && caches.keys) {
+      jobs.push(caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      }));
+    }
+    if (navigator.serviceWorker.getRegistrations) {
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (list) {
+        return Promise.all(list.map(function (r) { return r.unregister(); }));
+      }));
+    }
+    return Promise.all(jobs).catch(function () {}).then(function () {
+      if (typeof toast === 'function') toast('Кэш приложения очищен, перезагружаю…');
+      setTimeout(function () { location.reload(); }, 600);
+    });
+  };
+
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js').catch(function () {});
+    // updateViaCache: none — чтобы браузер не держал старый sw.js в HTTP-кэше
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function (r) {
+      reg = r;
+      if (r.waiting && navigator.serviceWorker.controller) showUpdateBar();
+
+      r.addEventListener('updatefound', function () {
+        var nw = r.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', function () {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar();
+        });
+      });
+
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) r.update().catch(function () {});
+      });
+      setInterval(function () { r.update().catch(function () {}); }, 30 * 60 * 1000);
+    }).catch(function () {});
   });
-}
+
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!wantReload || reloaded) return;
+    reloaded = true;
+    location.reload();
+  });
+})();
 </script>
 </body>
 </html>

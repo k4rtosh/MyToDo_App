@@ -1,8 +1,12 @@
 /* Service worker: офлайн-оболочка приложения «MyToDo».
-   Стратегия: навигация — сеть, при отсутствии сети — кэш;
-   остальные GET — кэш, при промахе — сеть с докладыванием в кэш. */
+   Навигация — всегда сеть (мимо HTTP-кэша, чтобы обновления приезжали сразу),
+   при отсутствии сети — кэш. Остальные GET — кэш, при промахе — сеть с докладыванием.
 
-const CACHE = 'todo-shell-v22';
+   Версия кэша: поднимать при любом изменении index.html или ассетов.
+   Новый воркер НЕ активируется сам: страница показывает «Вышло обновление»,
+   после нажатия приходит SKIP_WAITING и происходит перезагрузка. */
+
+const CACHE = 'todo-shell-v23';
 const ASSETS = [
   './',
   './index.html',
@@ -18,9 +22,7 @@ const ASSETS = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE)
-      .then(cache => cache.addAll(ASSETS).catch(() => {}))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE).then(cache => cache.addAll(ASSETS).catch(() => {}))
   );
 });
 
@@ -32,14 +34,19 @@ self.addEventListener('activate', event => {
   );
 });
 
+self.addEventListener('message', event => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // HTML-страница: сначала сеть (чтобы обновления приезжали), офлайн — кэш
+  // HTML-страница: всегда из сети, мимо HTTP-кэша браузера (иначе после деплоя
+  // можно ещё десять минут видеть старую версию из-за Cache-Control GitHub Pages)
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then(res => {
           const copy = res.clone();
           caches.open(CACHE).then(c => c.put('./index.html', copy)).catch(() => {});
