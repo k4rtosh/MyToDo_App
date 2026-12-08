@@ -247,6 +247,10 @@ textarea{resize:vertical}
 .sub-editor .sub-input{flex:1;min-width:0}
 .sub-editor .btn{flex:none;margin-top:2px}
 kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font:12px ui-monospace,Consolas,monospace}
+/* «Esc» в поиске — не подсказка, а кнопка закрытия (на телефоне иначе не выйти) */
+.escbtn{font:12px ui-monospace,Consolas,monospace;background:var(--line2);border:1px solid var(--line);border-radius:6px;padding:3px 9px;color:var(--txt);cursor:pointer;flex:none;line-height:1.4}
+.escbtn:hover{background:var(--line);border-color:var(--mut2)}
+.escbtn:active{transform:translateY(1px)}
 
 /* ===== поиск ===== */
 .searchbox{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 12px}
@@ -324,6 +328,8 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
   .subs li .body{display:block}
   .subadd{gap:6px;margin-left:-22px}
   .subadd input{min-width:0;font-size:14px}
+  /* «Esc» в поиске — палец должен попадать */
+  .escbtn{padding:7px 12px;font-size:12.5px}
 }
 </style>
 
@@ -409,8 +415,8 @@ kbd{background:var(--line2);border:1px solid var(--line);border-radius:5px;paddi
 <script>
 /* версия приложения и имя кэша — показываются в окне «Облако»;
    SW_CACHE дублирует CACHE в sw.js, менять вместе */
-const APP_VERSION = '1.1.3';
-const SW_CACHE = 'todo-shell-v26';
+const APP_VERSION = '1.1.4';
+const SW_CACHE = 'todo-shell-v27';
 
 /* ============================================================================
    1. ДАННЫЕ: стартовый список, парсер текста, авто-теги
@@ -1414,10 +1420,11 @@ function patchTask(id) {
    8. МОДАЛКИ
    ========================================================================== */
 let lastFocus = null;
-function openModal(html) {
+function openModal(html, closable) {
   lastFocus = document.activeElement;
   document.getElementById('modalRoot').innerHTML =
-    '<div class="overlay" data-overlay="1"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
+    '<div class="overlay" data-overlay="1"><div class="modal" role="dialog" aria-modal="true"' +
+      (closable ? ' data-closable="1"' : '') + '>' + html + '</div></div>';
   const first = document.querySelector('#modalRoot input, #modalRoot textarea, #modalRoot select, #modalRoot button');
   if (first) first.focus();
   bindAutoGrow();
@@ -1545,8 +1552,8 @@ function openSearchModal() {
   openModal('<h2>Поиск по всем задачам</h2>' +
     '<div class="searchbox">' + icon('search', 'sm') +
       '<input id="gsInput" type="search" placeholder="Название, подпункт, заметка…" autocomplete="off">' +
-      '<kbd>Esc</kbd></div>' +
-    '<div class="results" id="gsResults"><div class="hint" style="padding:10px">Введи хотя бы 2 символа.</div></div>');
+      '<button class="escbtn" data-action="closeModal" title="Закрыть поиск">Esc</button></div>' +
+    '<div class="results" id="gsResults"><div class="hint" style="padding:10px">Введи хотя бы 2 символа.</div></div>', true);
   const inp = document.getElementById('gsInput');
   let timer = null;
   inp.addEventListener('input', () => {
@@ -2139,9 +2146,12 @@ function onDocumentClick(e) {
 
   if (el.dataset.copy) { e.preventDefault(); copyText(el.dataset.copy); return; }
   if (el.dataset.overlay) {
-    // окна с полями не закрываем по клику мимо: иначе теряется введённый текст
+    // окна с полями не закрываем по клику мимо: иначе теряется введённый текст.
+    // Исключение — окна, помеченные data-closable (поиск: там нечего терять).
+    const m = el.querySelector && el.querySelector('.modal');
+    const closable = !!(m && m.dataset && m.dataset.closable === '1');
     const hasFields = document.querySelector('#modalRoot input, #modalRoot textarea, #modalRoot select');
-    if (e.target === el && !hasFields) closeModal();
+    if (e.target === el && (closable || !hasFields)) closeModal();
     return;
   }
   if (el.dataset.nav) { closeDrawer(); go(el.dataset.nav); return; }
